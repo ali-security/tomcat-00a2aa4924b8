@@ -239,11 +239,15 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
 
         closeConnection();
 
-        // The streams that had not started are released. The work queued for the started stream is not.
+        /*
+         * The streams that had not started are released. The work queued for the started stream is not but, as
+         * closing the connection resets the active streams and so frees execution slots, it may already have been
+         * processed.
+         */
         waitForNoQueuedStreamStarts();
-        waitForQueuedStreams(1);
+        assertOnlyStreamQueued(3);
 
-        // Closing the connection does not reset the active streams in this version so release the blocked requests
+        // Ensure the blocked requests are released (closing the connection resets the active streams)
         releaseBlockedRequests(5);
         long end = System.nanoTime() + 10_000_000_000L;
         while (blocked.get() > 0 && System.nanoTime() < end) {
@@ -287,7 +291,7 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
         waitForQueuedStreams(0);
         waitForRetainedStreams(0);
 
-        // Closing the connection does not reset the active streams in this version so release the blocked requests
+        // Ensure the blocked requests are released (closing the connection resets the active streams)
         releaseBlockedRequests(3);
         long end = System.nanoTime() + 10_000_000_000L;
         while (blocked.get() > 0 && System.nanoTime() < end) {
@@ -456,6 +460,15 @@ public class TestHttp2QueuedStreams extends Http2TestBase {
             Thread.sleep(50);
         }
         Assert.assertEquals("retained streams", expected, retained);
+    }
+
+
+    private void assertOnlyStreamQueued(int streamId) throws Exception {
+        Field indexField = Http2UpgradeHandler.class.getDeclaredField("queuedRunnableByStream");
+        indexField.setAccessible(true);
+        for (Object id : ((Map<?,?>) indexField.get(handler)).keySet()) {
+            Assert.assertEquals("queued stream", Integer.valueOf(streamId), id);
+        }
     }
 
 
